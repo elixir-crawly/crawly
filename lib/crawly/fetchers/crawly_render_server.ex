@@ -55,18 +55,21 @@ defmodule Crawly.Fetchers.CrawlyRenderServer do
       {:ok, response} ->
         js = JSON.decode!(response.body)
 
-        new_response = %HTTPoison.Response{
-          body: Map.get(js, "page"),
-          status_code: Map.get(js, "status"),
-          headers: Map.get(js, "headers"),
-          request_url: request.url,
-          request: request
-        }
-
-        {:ok, new_response}
+        {:ok,
+         Crawly.Response.new(request,
+           body: Map.get(js, "page"),
+           status_code: Map.get(js, "status"),
+           headers: normalize_headers(Map.get(js, "headers"))
+         )}
 
       err ->
         err
     end
   end
+
+  # The render server sends headers as a JSON object. Crawly.Response keeps
+  # them as a list of {name, value} tuples, like HTTP clients do.
+  defp normalize_headers(headers) when is_map(headers), do: Map.to_list(headers)
+  defp normalize_headers(headers) when is_list(headers), do: headers
+  defp normalize_headers(nil), do: []
 end

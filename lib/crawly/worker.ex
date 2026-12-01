@@ -68,7 +68,7 @@ defmodule Crawly.Worker do
   @spec get_response({request, spider_name}) :: result
         when request: Crawly.Request.t(),
              spider_name: atom(),
-             response: HTTPoison.Response.t(),
+             response: Crawly.Response.t(),
              result: {:ok, {response, spider_name}} | {:error, term()}
   def get_response({request, spider_name}) do
     # check if spider-level fetcher is set. Overrides the globally configured fetcher.
@@ -91,7 +91,7 @@ defmodule Crawly.Worker do
         :ok = maybe_retry_request(spider_name, request)
         err
 
-      {:ok, %HTTPoison.Response{status_code: code} = response} ->
+      {:ok, %Crawly.Response{status_code: code} = response} ->
         # Send the request back to re-try in case if retry status code requires
         # it.
         case code in retry_codes do
@@ -102,14 +102,23 @@ defmodule Crawly.Worker do
           false ->
             {:ok, {response, spider_name}}
         end
+
+      {:ok, other} ->
+        Logger.error(
+          "Fetcher #{inspect(fetcher)} returned #{inspect(other, limit: 5)} " <>
+            "instead of %Crawly.Response{}. Fetchers must return " <>
+            "{:ok, %Crawly.Response{}}, see Crawly.Fetchers.Fetcher."
+        )
+
+        {:error, :invalid_response}
     end
   end
 
   @doc false
   @spec parse_item({response, spider_name}) :: result
-        when response: HTTPoison.Response.t(),
+        when response: Crawly.Response.t(),
              spider_name: atom(),
-             response: HTTPoison.Response.t(),
+             response: Crawly.Response.t(),
              parsed_item: Crawly.ParsedItem.t(),
              next: {parsed_item, response, spider_name},
              result: {:ok, next} | {:error, term()}
@@ -154,7 +163,7 @@ defmodule Crawly.Worker do
 
   @spec process_parsed_item({parsed_item, response, spider_name}) :: result
         when spider_name: atom(),
-             response: HTTPoison.Response.t(),
+             response: Crawly.Response.t(),
              parsed_item: Crawly.ParsedItem.t(),
              result: {:ok, :done}
   defp process_parsed_item({parsed_item, response, spider_name}) do

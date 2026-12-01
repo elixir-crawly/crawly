@@ -2,6 +2,9 @@ defmodule Crawly.Fetchers.HTTPoisonFetcher do
   @moduledoc """
   Implements Crawly.Fetchers.Fetcher behavior based on HTTPoison HTTP client.
 
+  Returns `{:ok, %Crawly.Response{}}` on success and
+  `{:error, %HTTPoison.Error{}}` on failure.
+
   Requests get these timeouts, in milliseconds, unless the request sets its
   own, for example through `Crawly.Middlewares.RequestOptions`:
 
@@ -20,8 +23,20 @@ defmodule Crawly.Fetchers.HTTPoisonFetcher do
   def default_options, do: @default_options
 
   def fetch(request, _client_options) do
-    # TODO: This should return Crawly.Response.
     options = Keyword.merge(@default_options, request.options || [])
-    HTTPoison.get(request.url, request.headers, options)
+
+    case HTTPoison.get(request.url, request.headers, options) do
+      {:ok, %HTTPoison.Response{} = response} ->
+        {:ok,
+         Crawly.Response.new(request,
+           status_code: response.status_code,
+           body: response.body,
+           headers: response.headers,
+           request_url: response.request_url || request.url
+         )}
+
+      {:error, _reason} = error ->
+        error
+    end
   end
 end

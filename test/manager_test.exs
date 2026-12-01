@@ -9,7 +9,7 @@ defmodule ManagerTest do
     end)
 
     :meck.expect(Crawly.Fetchers.HTTPoisonFetcher, :fetch, fn _request, _opt ->
-      {:ok, %HTTPoison.Response{status_code: 200}}
+      {:ok, %Crawly.Response{status_code: 200}}
     end)
 
     on_exit(fn ->

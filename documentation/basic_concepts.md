@@ -94,7 +94,19 @@ Where:
 
 By default Crawly uses the HTTPoison library to perform the requests (`Crawly.Fetchers.HTTPoisonFetcher`). Fetchers are pluggable: see [Browser rendering](#browser-rendering) for `Crawly.Fetchers.CrawlyRenderServer`, or implement the `Crawly.Fetchers.Fetcher` behaviour for your own HTTP client.
 
-Responses are defined in the same way as HTTPoison responses. See more details here: https://hexdocs.pm/httpoison/HTTPoison.Response.html#content
+Every fetcher returns a `Crawly.Response`, whatever HTTP client it uses:
+
+```elixir
+%Crawly.Response{
+  status_code: 200,
+  body: "<html>...</html>",
+  headers: [{"Content-Type", "text/html"}],
+  request_url: "https://example.com",
+  request: %Crawly.Request{}
+}
+```
+
+A custom fetcher should build its response with `Crawly.Response.new/2`.
 
 ## Parsed Item
 

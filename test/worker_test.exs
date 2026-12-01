@@ -235,6 +235,32 @@ defmodule WorkerTest do
     end
   end
 
+  describe "get_response/1" do
+    setup do
+      on_exit(fn -> :meck.unload() end)
+    end
+
+    test "rejects a fetcher result that is not a Crawly.Response" do
+      :meck.new(Crawly.Fetchers.HTTPoisonFetcher, [:passthrough])
+
+      :meck.expect(Crawly.Fetchers.HTTPoisonFetcher, :fetch, fn _request, _ ->
+        {:ok, %HTTPoison.Response{status_code: 200}}
+      end)
+
+      request = Crawly.Request.new("https://www.example.com")
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {:error, :invalid_response} =
+                   Crawly.Worker.get_response(
+                     {request, Worker.CrashingTestSpider}
+                   )
+        end)
+
+      assert log =~ "instead of %Crawly.Response{}"
+    end
+  end
+
   describe "parsers" do
     setup do
       :meck.expect(Crawly.Utils, :send_after, fn _, _, _ -> :ignore end)
