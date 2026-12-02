@@ -3,6 +3,27 @@
 All notable changes to Crawly are documented here. Pull request numbers refer
 to <https://github.com/elixir-crawly/crawly/pulls>.
 
+## Unreleased
+
+### Breaking changes
+
+- **Fetchers return `%Crawly.Response{}`.** `Crawly.fetch/2`, spiders'
+  `parse_item/1` and `prev_response` in requests now get a `Crawly.Response`
+  instead of an `HTTPoison.Response`, so Crawly can change HTTP clients
+  without changing this API again.
+  - `status_code`, `body`, `headers` and `request_url` are unchanged.
+  - `response.request` is now the `Crawly.Request` that was fetched (with
+    `prev_response` set to `nil`), not an `HTTPoison.Request`.
+  - Code that matches on `%HTTPoison.Response{}` must match on
+    `%Crawly.Response{}` instead.
+  - Custom fetchers must return `{:ok, %Crawly.Response{}}`; build it with
+    `Crawly.Response.new/2`. The worker logs an error and drops the page
+    for any other `{:ok, _}` result.
+  - Errors are unchanged: the default fetcher still returns
+    `{:error, %HTTPoison.Error{}}`.
+- `Crawly.Fetchers.CrawlyRenderServer` returns headers as a list of
+  `{name, value}` tuples instead of a map, like the default fetcher.
+
 ## 0.18.0 - 2026-11-28
 
 The first release in over two years. It moves Crawly to current Elixir, Erlang

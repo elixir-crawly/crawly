@@ -348,7 +348,7 @@ defmodule Crawly.E2E.BooksCrawlTest do
 
   defp ensure_site_up!(base_url) do
     case Crawly.fetch(base_url <> "/index.html") do
-      {:ok, %HTTPoison.Response{status_code: 200}} ->
+      {:ok, %Crawly.Response{status_code: 200}} ->
         :ok
 
       other ->

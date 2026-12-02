@@ -7,8 +7,11 @@ defmodule Crawly.Fetchers.HTTPoisonFetcherTest do
     setup do
       :meck.new(HTTPoison, [:passthrough])
 
-      :meck.expect(HTTPoison, :get, fn url, headers, options ->
-        {:ok, %{url: url, headers: headers, options: options}}
+      test_pid = self()
+
+      :meck.expect(HTTPoison, :get, fn url, _headers, options ->
+        send(test_pid, {:options, options})
+        {:ok, %HTTPoison.Response{status_code: 200, request_url: url}}
       end)
 
       on_exit(fn -> :meck.unload() end)
@@ -17,7 +20,8 @@ defmodule Crawly.Fetchers.HTTPoisonFetcherTest do
     test "uses the default timeouts when the request sets none" do
       request = Crawly.Request.new("http://example.com")
 
-      assert {:ok, %{options: options}} = HTTPoisonFetcher.fetch(request, [])
+      assert {:ok, %Crawly.Response{}} = HTTPoisonFetcher.fetch(request, [])
+      assert_received {:options, options}
       assert options[:timeout] == 8_000
       assert options[:recv_timeout] == 5_000
     end
@@ -29,10 +33,52 @@ defmodule Crawly.Fetchers.HTTPoisonFetcherTest do
           follow_redirect: true
         )
 
-      assert {:ok, %{options: options}} = HTTPoisonFetcher.fetch(request, [])
+      assert {:ok, %Crawly.Response{}} = HTTPoisonFetcher.fetch(request, [])
+      assert_received {:options, options}
       assert options[:timeout] == 8_000
       assert options[:recv_timeout] == 15_000
       assert options[:follow_redirect] == true
+    end
+  end
+
+  describe "the response" do
+    setup do
+      :meck.new(HTTPoison, [:passthrough])
+      on_exit(fn -> :meck.unload() end)
+    end
+
+    test "is a Crawly.Response built from the HTTPoison response" do
+      :meck.expect(HTTPoison, :get, fn url, _headers, _options ->
+        {:ok,
+         %HTTPoison.Response{
+           status_code: 201,
+           body: "<html></html>",
+           headers: [{"Content-Type", "text/html"}],
+           request_url: url,
+           request: %HTTPoison.Request{url: url}
+         }}
+      end)
+
+      prev_response = %Crawly.Response{body: "previous page"}
+
+      request =
+        "http://example.com/page"
+        |> Crawly.Request.new([{"User-Agent", "test"}])
+        |> Map.put(:prev_response, prev_response)
+
+      assert {:ok, response} = HTTPoisonFetcher.fetch(request, [])
+
+      assert %Crawly.Response{
+               status_code: 201,
+               body: "<html></html>",
+               headers: [{"Content-Type", "text/html"}],
+               request_url: "http://example.com/page",
+               request: %Crawly.Request{url: "http://example.com/page"}
+             } = response
+
+      assert response.request.headers == [{"User-Agent", "test"}]
+      # The response must not keep the chain of previous pages alive.
+      assert response.request.prev_response == nil
     end
   end
 

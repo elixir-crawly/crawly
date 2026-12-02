@@ -7,7 +7,7 @@ defmodule CrawlyTest do
         {:ok, %HTTPoison.Response{}}
       end)
 
-      assert {:ok, %HTTPoison.Response{}} = Crawly.fetch("https://example.com")
+      assert {:ok, %Crawly.Response{}} = Crawly.fetch("https://example.com")
     end
 
     test "returns error if unable to fetch the page" do
@@ -26,7 +26,7 @@ defmodule CrawlyTest do
         {:ok, %HTTPoison.Response{}}
       end)
 
-      assert {:ok, %HTTPoison.Response{}} =
+      assert {:ok, %Crawly.Response{}} =
                Crawly.fetch("https://example.com", request_opts: request_opts)
     end
 
@@ -38,7 +38,7 @@ defmodule CrawlyTest do
         {:ok, %HTTPoison.Response{}}
       end)
 
-      assert {:ok, %HTTPoison.Response{}} =
+      assert {:ok, %Crawly.Response{}} =
                Crawly.fetch("https://example.com", headers: headers)
     end
   end
