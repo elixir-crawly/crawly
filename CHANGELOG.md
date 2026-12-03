@@ -24,6 +24,18 @@ to <https://github.com/elixir-crawly/crawly/pulls>.
 - `Crawly.Fetchers.CrawlyRenderServer` returns headers as a list of
   `{name, value}` tuples instead of a map, like the default fetcher.
 
+### Added
+
+- `Crawly.Response.get_header/3` and `Crawly.Response.get_headers/2` look up
+  response headers ignoring the case of their names.
+
+### Fixed
+
+- `Crawly.Middlewares.AutoCookiesManager` ignored `Set-Cookie` headers whose
+  names were not spelled exactly `Set-Cookie`, such as the lower-case
+  `set-cookie` sent by HTTP/2 servers and `CrawlyRenderServer`, so those
+  cookies were never sent back.
+
 ## 0.18.0 - 2026-11-28
 
 The first release in over two years. It moves Crawly to current Elixir, Erlang

@@ -44,4 +44,42 @@ defmodule Crawly.Response do
       fields
     )
   end
+
+  @doc """
+  Returns the value of the header `name`, or `default` if there is none.
+
+  Header names are compared ignoring case, as HTTP requires: servers using
+  HTTP/2 send them in lower case. If the header appears more than once, the
+  first value is returned; use `get_headers/2` for all of them.
+
+      iex> response = %Crawly.Response{headers: [{"content-type", "text/html"}]}
+      iex> Crawly.Response.get_header(response, "Content-Type")
+      "text/html"
+  """
+  @spec get_header(t(), String.t(), default) :: String.t() | default
+        when default: term()
+  def get_header(%__MODULE__{} = response, name, default \\ nil) do
+    case get_headers(response, name) do
+      [value | _] -> value
+      [] -> default
+    end
+  end
+
+  @doc """
+  Returns every value of the header `name`, in the order received, for
+  headers that can repeat such as `Set-Cookie`. Header names are compared
+  ignoring case.
+
+      iex> response = %Crawly.Response{headers: [{"Set-Cookie", "a=1"}, {"set-cookie", "b=2"}]}
+      iex> Crawly.Response.get_headers(response, "Set-Cookie")
+      ["a=1", "b=2"]
+  """
+  @spec get_headers(t(), String.t()) :: [String.t()]
+  def get_headers(%__MODULE__{headers: headers}, name) do
+    name = String.downcase(name, :ascii)
+
+    for {key, value} <- headers || [],
+        String.downcase(to_string(key), :ascii) == name,
+        do: value
+  end
 end
