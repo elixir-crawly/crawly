@@ -21,7 +21,7 @@ defmodule Crawly.Middlewares.AutoCookiesManager do
           []
 
         prev_response ->
-          :proplists.get_all_values("Set-Cookie", prev_response.headers)
+          Crawly.Response.get_headers(prev_response, "Set-Cookie")
       end
 
     new_known_cookies =
