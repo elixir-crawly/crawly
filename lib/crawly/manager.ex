@@ -177,71 +177,47 @@ defmodule Crawly.Manager do
     Logger.info("Current crawl speed is: #{delta} items/min")
     Logger.info("Current requests count is: #{requests_count}")
 
-    stop_spider_by_requests_count_and_delta(
-      state.name,
-      requests_count,
-      delta
-    )
+    case check_stop_condition(state, requests_count, items_count, delta) do
+      {:stop, reason, log_message} ->
+        Logger.info(log_message)
+        Crawly.Engine.stop_spider_async(state.name, reason)
+        {:noreply, %{state | prev_scraped_cnt: items_count}}
 
-    maybe_stop_spider_by_itemcount_limit(
-      state.name,
-      items_count,
-      state.itemcount_limit
-    )
+      :continue ->
+        tref =
+          Process.send_after(
+            self(),
+            :operations,
+            Utils.get_settings(
+              :manager_operations_timeout,
+              state.name,
+              @timeout
+            )
+          )
 
-    # Close spider in case if it's not scraping items fast enough
-    maybe_stop_spider_by_timeout(
-      state.name,
-      delta,
-      state.closespider_timeout_limit
-    )
-
-    tref =
-      Process.send_after(
-        self(),
-        :operations,
-        Utils.get_settings(:manager_operations_timeout, state.name, @timeout)
-      )
-
-    {:noreply, %{state | tref: tref, prev_scraped_cnt: items_count}}
+        {:noreply, %{state | tref: tref, prev_scraped_cnt: items_count}}
+    end
   end
 
-  defp stop_spider_by_requests_count_and_delta(
-         spider_name,
-         requests_count,
-         delta
-       )
-       when requests_count == 0 and delta == 0 do
-    Logger.info("Stopping #{inspect(spider_name)}, all requests handled")
+  defp check_stop_condition(state, requests_count, items_count, delta) do
+    cond do
+      requests_count == 0 and delta == 0 ->
+        {:stop, :spider_finished,
+         "Stopping #{inspect(state.name)}, all requests handled"}
 
-    Crawly.Engine.stop_spider(spider_name, :spider_finished)
+      is_integer(state.itemcount_limit) and items_count >= state.itemcount_limit ->
+        {:stop, :itemcount_limit,
+         "Stopping #{inspect(state.name)}, closespider_itemcount achieved"}
+
+      is_integer(state.closespider_timeout_limit) and
+          delta <= state.closespider_timeout_limit ->
+        {:stop, :itemcount_timeout,
+         "Stopping #{inspect(state.name)}, itemcount timeout achieved"}
+
+      true ->
+        :continue
+    end
   end
-
-  defp stop_spider_by_requests_count_and_delta(_, _, _), do: :ok
-
-  defp maybe_stop_spider_by_itemcount_limit(
-         spider_name,
-         current,
-         limit
-       )
-       when current >= limit do
-    Logger.info(
-      "Stopping #{inspect(spider_name)}, closespider_itemcount achieved"
-    )
-
-    Crawly.Engine.stop_spider(spider_name, :itemcount_limit)
-  end
-
-  defp maybe_stop_spider_by_itemcount_limit(_, _, _), do: :ok
-
-  defp maybe_stop_spider_by_timeout(spider_name, current, limit)
-       when current <= limit and is_integer(limit) do
-    Logger.info("Stopping #{inspect(spider_name)}, itemcount timeout achieved")
-
-    Crawly.Engine.stop_spider(spider_name, :itemcount_timeout)
-  end
-
-  defp maybe_stop_spider_by_timeout(_, _, _), do: :ok
 
   defp maybe_convert_to_integer(value) when is_atom(value), do: value
 

@@ -108,6 +108,12 @@ defmodule Crawly.Engine do
     GenServer.call(__MODULE__, {:stop_spider, spider_name, reason})
   end
 
+  @spec stop_spider_async(Crawly.spider(), reason) :: :ok
+        when reason: :itemcount_limit | :itemcount_timeout | atom()
+  def stop_spider_async(spider_name, reason \\ :ignore) do
+    GenServer.cast(__MODULE__, {:stop_spider, spider_name, reason})
+  end
+
   @spec list_known_spiders() :: [spider_info()]
   def list_known_spiders() do
     GenServer.call(__MODULE__, :list_known_spiders)
@@ -217,6 +223,33 @@ defmodule Crawly.Engine do
         _form,
         %Crawly.Engine{} = state
       ) do
+    {msg, new_state} = do_stop_spider(spider_name, reason, state)
+    {:reply, msg, new_state}
+  end
+
+  def handle_call({:get_spider, spider_name}, _from, state) do
+    return =
+      if Enum.member?(state.known_spiders, spider_name) do
+        format_spider_info(spider_name, state)
+      end
+
+    {:reply, return, state}
+  end
+
+  def handle_cast(:refresh_spider_list, %Crawly.Engine{} = state) do
+    updated = get_updated_known_spider_list(state.known_spiders)
+    {:noreply, %Crawly.Engine{state | known_spiders: updated}}
+  end
+
+  def handle_cast(
+        {:stop_spider, spider_name, reason},
+        %Crawly.Engine{} = state
+      ) do
+    {_msg, new_state} = do_stop_spider(spider_name, reason, state)
+    {:noreply, new_state}
+  end
+
+  defp do_stop_spider(spider_name, reason, %Crawly.Engine{} = state) do
     {msg, new_started_spiders} =
       case Map.pop(state.started_spiders, spider_name) do
         {nil, _} ->
@@ -240,21 +273,7 @@ defmodule Crawly.Engine do
           {:ok, new_started_spiders}
       end
 
-    {:reply, msg, %Crawly.Engine{state | started_spiders: new_started_spiders}}
-  end
-
-  def handle_call({:get_spider, spider_name}, _from, state) do
-    return =
-      if Enum.member?(state.known_spiders, spider_name) do
-        format_spider_info(spider_name, state)
-      end
-
-    {:reply, return, state}
-  end
-
-  def handle_cast(:refresh_spider_list, %Crawly.Engine{} = state) do
-    updated = get_updated_known_spider_list(state.known_spiders)
-    {:noreply, %Crawly.Engine{state | known_spiders: updated}}
+    {msg, %Crawly.Engine{state | started_spiders: new_started_spiders}}
   end
 
   # this function generates a spider_info map for each spider known

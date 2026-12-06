@@ -119,4 +119,28 @@ defmodule EngineTest do
     Crawly.Engine.start_spider(TestSpider)
     assert :meck.num_calls(LoggerBackends, :configure, :_) == 1
   end
+
+  test "stop_spider_async/2 stops a running spider asynchronously" do
+    Crawly.Engine.refresh_spider_list()
+    assert :ok = Crawly.Engine.start_spider(TestSpider)
+
+    manager_pid = Crawly.Engine.get_manager(TestSpider)
+    assert is_pid(manager_pid)
+    ref = Process.monitor(manager_pid)
+
+    assert :ok = Crawly.Engine.stop_spider_async(TestSpider, :manual_stop)
+    assert_receive {:DOWN, ^ref, :process, ^manager_pid, :shutdown}, 1_000
+
+    spider_info = Crawly.Engine.get_spider_info(TestSpider)
+    assert :stopped == spider_info.status
+    refute Map.has_key?(Crawly.Engine.running_spiders(), TestSpider)
+  end
+
+  test "stop_spider_async/2 is a safe no-op when spider is not running" do
+    Crawly.Engine.refresh_spider_list()
+    assert :ok = Crawly.Engine.stop_spider_async(TestSpider)
+
+    spider_info = Crawly.Engine.get_spider_info(TestSpider)
+    assert :stopped == spider_info.status
+  end
 end
