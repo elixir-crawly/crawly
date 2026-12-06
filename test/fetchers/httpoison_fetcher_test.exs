@@ -201,6 +201,33 @@ defmodule Crawly.Fetchers.HTTPoisonFetcherTest do
     end
   end
 
+  describe "fetching from a local HTTPS site" do
+    setup do
+      {ref, base_url} = FetcherTestSite.start_https(__MODULE__.HttpsSite)
+      on_exit(fn -> FetcherTestSite.stop(ref) end)
+      %{base_url: base_url}
+    end
+
+    test "returns the page when told to accept the self-signed certificate",
+         %{base_url: base_url} do
+      url = base_url <> "/html"
+
+      assert {:ok, response} =
+               fetch(url, [], ssl: [verify: :verify_none])
+
+      assert response.status_code == 200
+      assert response.body =~ FetcherTestSite.html_title()
+      assert response.request_url == url
+    end
+
+    test "returns an error when the certificate is verified", %{
+      base_url: base_url
+    } do
+      assert {:error, %HTTPoison.Error{reason: {:tls_alert, _}}} =
+               fetch(base_url <> "/html")
+    end
+  end
+
   defp fetch(url, headers \\ [], options \\ []) do
     url
     |> Crawly.Request.new(headers, options)

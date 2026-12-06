@@ -1,8 +1,8 @@
 defmodule Crawly.FetcherTestSite do
   @moduledoc """
-  A small local website for fetcher tests. `Crawly.FetcherCase` starts it on
-  a free port and runs every fetcher against it, so the tests need no
-  network access.
+  A small local website for fetcher tests. Tests start it on a free port with
+  `start/1` (HTTP) or `start_https/1` (HTTPS), so they need no network
+  access.
 
   Pages:
 
@@ -33,6 +33,29 @@ defmodule Crawly.FetcherTestSite do
       Plug.Cowboy.http(__MODULE__, [], ref: ref, port: 0, ip: {127, 0, 0, 1})
 
     {ref, "http://127.0.0.1:#{:ranch.get_port(ref)}"}
+  end
+
+  @doc """
+  Starts the site over HTTPS on a free port. Returns `{ref, base_url}`; pass
+  `ref` to `stop/1`.
+
+  It uses the self-signed certificate in `test/fixtures/tls`, so clients
+  must be told not to verify it, for example with
+  `ssl: [verify: :verify_none]` for HTTPoison.
+  """
+  def start_https(ref) do
+    tls_dir = Path.expand("../fixtures/tls", __DIR__)
+
+    {:ok, _pid} =
+      Plug.Cowboy.https(__MODULE__, [],
+        ref: ref,
+        port: 0,
+        ip: {127, 0, 0, 1},
+        certfile: Path.join(tls_dir, "cert.pem"),
+        keyfile: Path.join(tls_dir, "key.pem")
+      )
+
+    {ref, "https://127.0.0.1:#{:ranch.get_port(ref)}"}
   end
 
   def stop(ref), do: Plug.Cowboy.shutdown(ref)
