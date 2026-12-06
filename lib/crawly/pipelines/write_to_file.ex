@@ -9,7 +9,7 @@ defmodule Crawly.Pipelines.WriteToFile do
 
   > Note: `File.close` is not necessary due to the file descriptor being automatically closed upon the end of a the parent process.
   >
-  > Refer to https://github.com/oltarasenko/crawly/pull/19#discussion_r350599526 for relevant discussion.
+  > Refer to https://github.com/elixir-crawly/crawly/pull/19#discussion_r350599526 for relevant discussion.
 
   ### Options
   In the absence of tuple-based options being passed, the pipeline will fallback onto the config of `:crawly`, `Crawly.Pipelines.WriteToFile`, for the `:folder` and `:extension` keys
