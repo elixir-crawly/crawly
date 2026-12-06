@@ -220,5 +220,5 @@ The full list of overridable settings:
 - fetcher,
 - retry,
 - parsers,
-- middlewares (has known [bugs](https://github.com/oltarasenko/crawly/issues/138))
+- middlewares (has known [bugs](https://github.com/elixir-crawly/crawly/issues/138))
 - pipelines
