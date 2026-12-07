@@ -28,6 +28,12 @@ to <https://github.com/elixir-crawly/crawly/pulls>.
 
 - `Crawly.Response.get_header/3` and `Crawly.Response.get_headers/2` look up
   response headers ignoring the case of their names.
+- `Crawly.Pipelines.Preview` item pipeline keeps the most recent items of a
+  running spider in memory, read with `Crawly.Pipelines.Preview.items/1`, and
+  can send every item to a process with the `:notify` option (for demos and
+  Livebook). It brings back the `Experimental.Preview` pipeline removed in
+  #247, which kept only the first items and had no way to read them back
+  except `Crawly.DataStorage.inspect/2`.
 
 ### Fixed
 
