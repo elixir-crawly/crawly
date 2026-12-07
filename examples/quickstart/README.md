@@ -5,7 +5,7 @@ project. It crawls <https://books.toscrape.com/> and writes the books it finds
 to `/tmp/BooksToScrape_<timestamp>.jl`.
 
 It uses Crawly from this repository (`{:crawly, path: "../.."}`). To use the
-Hex release in your own project, depend on `{:crawly, "~> 0.18.0"}` instead.
+Hex release in your own project, depend on `{:crawly, "~> 0.19.0"}` instead.
 
 Requires Elixir 1.18 or newer.
 
