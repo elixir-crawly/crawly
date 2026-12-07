@@ -181,6 +181,7 @@ Built-in item pipelines:
 3.  `Crawly.Pipelines.JSONEncoder`- converts items into JSON format.
 4.  `Crawly.Pipelines.CSVEncoder`- converts items into CSV format.
 5.  `Crawly.Pipelines.WriteToFile`- Writes information to a given file.
+6.  `Crawly.Pipelines.Preview` - keeps the most recent items of a running spider in memory (read them with `Crawly.Pipelines.Preview.items/1`) and can send every item to a process. Useful for development, demos and Livebook.
 
 The list of item pipelines used with a given project is defined in the project settings.
 
