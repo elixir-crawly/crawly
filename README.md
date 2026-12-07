@@ -18,6 +18,15 @@ historical archival.
 1. Elixir `~> 1.18` and Erlang/OTP 27 or newer
 2. Works on GNU/Linux, Windows, macOS X, and BSD.
 
+## Upgrading to 0.19
+
+0.19.0 has a breaking change: fetchers, `Crawly.fetch/2` and spiders'
+`parse_item/1` now use `%Crawly.Response{}` instead of
+`%HTTPoison.Response{}`. Its `status_code`, `body`, `headers` and
+`request_url` fields are unchanged, so most spiders only need to change code
+that pattern-matches on `%HTTPoison.Response{}`. Custom fetchers must return
+`{:ok, %Crawly.Response{}}`. See the [CHANGELOG](CHANGELOG.md) for details.
+
 ## Upgrading to 0.18
 
 0.18.0 has breaking changes: Elixir 1.18+, a new `Crawly.fetch/2` return
@@ -34,7 +43,7 @@ and how to update your code.
    # mix.exs
    defp deps do
        [
-         {:crawly, "~> 0.18.0"},
+         {:crawly, "~> 0.19.0"},
          {:floki, "~> 0.38"}
        ]
    end

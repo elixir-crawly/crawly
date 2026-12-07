@@ -3,44 +3,67 @@
 All notable changes to Crawly are documented here. Pull request numbers refer
 to <https://github.com/elixir-crawly/crawly/pulls>.
 
-## Unreleased
+## 0.19.0 - 2026-12-07
+
+Fetchers now return Crawly's own `%Crawly.Response{}` instead of
+`%HTTPoison.Response{}`, so spiders and middlewares no longer depend on the
+HTTP client. Also: the Preview pipeline is back, and two fixes for cookies
+and closing spiders. Read the breaking changes before upgrading.
 
 ### Breaking changes
 
 - **Fetchers return `%Crawly.Response{}`.** `Crawly.fetch/2`, spiders'
-  `parse_item/1` and `prev_response` in requests now get a `Crawly.Response`
-  instead of an `HTTPoison.Response`, so Crawly can change HTTP clients
-  without changing this API again.
-  - `status_code`, `body`, `headers` and `request_url` are unchanged.
-  - `response.request` is now the `Crawly.Request` that was fetched (with
-    `prev_response` set to `nil`), not an `HTTPoison.Request`.
-  - Code that matches on `%HTTPoison.Response{}` must match on
-    `%Crawly.Response{}` instead.
-  - Custom fetchers must return `{:ok, %Crawly.Response{}}`; build it with
-    `Crawly.Response.new/2`. The worker logs an error and drops the page
-    for any other `{:ok, _}` result.
-  - Errors are unchanged: the default fetcher still returns
+  `parse_item/1` and `prev_response` in requests now get a
+  `Crawly.Response`. (#328)
+  - `status_code`, `body`, `headers` and `request_url` are unchanged, so
+    most spiders only need to change code that matches on
+    `%HTTPoison.Response{}`.
+  - `response.request` is the `Crawly.Request` that was fetched, with
+    `prev_response` set to `nil`, so responses no longer keep earlier pages
+    in memory.
+  - Errors are unchanged: the default fetcher returns
     `{:error, %HTTPoison.Error{}}`.
+
+  ```elixir
+  # 0.18
+  def parse_item(%HTTPoison.Response{body: body}), do: ...
+
+  # 0.19
+  def parse_item(%Crawly.Response{body: body}), do: ...
+  ```
+
+- **Custom fetchers must return `{:ok, %Crawly.Response{}}`**, built with
+  `Crawly.Response.new/2`. For any other `{:ok, _}` result the worker logs
+  an error and drops the page. (#328)
 - `Crawly.Fetchers.CrawlyRenderServer` returns headers as a list of
-  `{name, value}` tuples instead of a map, like the default fetcher.
+  `{name, value}` tuples instead of a map, like the default fetcher. (#328)
 
 ### Added
 
 - `Crawly.Response.get_header/3` and `Crawly.Response.get_headers/2` look up
-  response headers ignoring the case of their names.
-- `Crawly.Pipelines.Preview` item pipeline keeps the most recent items of a
-  running spider in memory, read with `Crawly.Pipelines.Preview.items/1`, and
-  can send every item to a process with the `:notify` option (for demos and
-  Livebook). It brings back the `Experimental.Preview` pipeline removed in
-  #247, which kept only the first items and had no way to read them back
-  except `Crawly.DataStorage.inspect/2`.
+  headers ignoring the case of their names (HTTP/2 servers send them in
+  lower case). (#329)
+- `Crawly.Pipelines.Preview` keeps the most recent items of a running spider
+  in memory (`:limit`, default 200), read with
+  `Crawly.Pipelines.Preview.items/1`, and can send every item to a process
+  with `:notify`. Useful for development, demos and Livebook. It replaces
+  the `Experimental.Preview` pipeline removed in #247. (#334)
+- `Crawly.Engine.stop_spider_async/2` stops a spider without waiting for
+  it. (#332)
 
 ### Fixed
 
-- `Crawly.Middlewares.AutoCookiesManager` ignored `Set-Cookie` headers whose
-  names were not spelled exactly `Set-Cookie`, such as the lower-case
-  `set-cookie` sent by HTTP/2 servers and `CrawlyRenderServer`, so those
-  cookies were never sent back.
+- `Crawly.Middlewares.AutoCookiesManager` ignored lower-case `set-cookie`
+  headers, sent by HTTP/2 servers and `CrawlyRenderServer`. (#329)
+- A spider that closed itself (all requests done, `closespider_itemcount` or
+  `closespider_timeout`) could crash its manager with a `GenServer.call`
+  timeout. The manager now stops the spider asynchronously. (#332)
+
+### Internal
+
+- Links point to <https://github.com/elixir-crawly/crawly>. (#333)
+- Fetchers are tested against a local Plug site over HTTP and HTTPS, without
+  network access. (#330, #331)
 
 ## 0.18.0 - 2026-11-28
 
