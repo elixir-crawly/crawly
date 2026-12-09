@@ -36,6 +36,11 @@ and how to update your code.
 
 
 ## Quickstart
+
+> Prefer to learn interactively? Run this quickstart as a Livebook notebook:
+> [![Run in Livebook](https://livebook.dev/badge/v1/blue.svg)](https://livebook.dev/run?url=https%3A%2F%2Fraw.githubusercontent.com%2Felixir-crawly%2Fcrawly%2Fmaster%2Fdocumentation%2Fquickstart.livemd)
+> or read it on [HexDocs](https://hexdocs.pm/crawly/quickstart.html).
+
 0. Create a new project: `mix new quickstart --sup`
 1. Add Crawly as a dependencies:
 
@@ -208,6 +213,7 @@ Checkout the code from [GitHub](https://github.com/oltarasenko/crawly_ui)
 
 - [API Reference](https://hexdocs.pm/crawly/api-reference.html#content)
 - [Quickstart](https://hexdocs.pm/crawly/readme.html#quickstart)
+- [Quickstart in Livebook](https://hexdocs.pm/crawly/quickstart.html)
 
 ## Roadmap
 
