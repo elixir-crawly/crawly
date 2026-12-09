@@ -1,0 +1,338 @@
+# Crawly quickstart in Livebook
+
+```elixir
+Mix.install(
+  [
+    {:crawly, "~> 0.19.0"},
+    {:floki, "~> 0.38"},
+    # Kino and VegaLite are only for looking at the results in this notebook
+    {:kino, "~> 0.14"},
+    {:kino_vega_lite, "~> 0.1"}
+  ],
+  config: [
+    crawly: [
+      # Crawly's management UI (localhost:4001) isn't needed in a notebook
+      start_http_api?: false,
+      closespider_timeout: 10,
+      concurrent_requests_per_domain: 8,
+      closespider_itemcount: 100,
+      middlewares: [
+        Crawly.Middlewares.DomainFilter,
+        Crawly.Middlewares.UniqueRequest,
+        {Crawly.Middlewares.UserAgent, user_agents: ["Crawly Bot"]}
+      ],
+      pipelines: [
+        {Crawly.Pipelines.Validate, fields: [:url, :title, :price]},
+        {Crawly.Pipelines.DuplicatesFilter, item_id: :title},
+        Crawly.Pipelines.JSONEncoder,
+        {Crawly.Pipelines.WriteToFile, extension: "jl", folder: "/tmp"}
+      ]
+    ]
+  ]
+)
+
+# Hide Crawly's debug logs (in a project: config :logger, level: :info)
+Logger.configure(level: :info)
+```
+
+## About this notebook
+
+This is the [Crawly quickstart](https://hexdocs.pm/crawly/readme.html#quickstart)
+as a notebook. It builds a spider for
+[books.toscrape.com](https://books.toscrape.com/), a shop made for
+practising web scraping, that collects the title and price of its books.
+
+The first part is the same code as in a Mix project:
+
+* the setup cell above holds the dependencies (`mix.exs`) and the
+  configuration (`config/config.exs`),
+* **The spider** is the module you would put in `lib/`,
+* **Run the crawl** is what `iex -S mix run` does.
+
+The second part, **Look at the results**, is only for the notebook: it
+reads the file the crawl writes and shows it as tables and a chart.
+**Experiment** then shows how to find new data on the page with selectors
+and add it to the spider, using book covers as the example.
+
+## The spider
+
+A spider says where to start (`init/0`), which site it belongs to
+(`base_url/0`), and how to turn a page into items and new requests
+(`parse_item/1`). This one takes the title and price of every book on a
+page, and follows the **next** link to the following page.
+
+```elixir
+defmodule BooksToScrape do
+  use Crawly.Spider
+
+  @impl Crawly.Spider
+  def base_url(), do: "https://books.toscrape.com/"
+
+  @impl Crawly.Spider
+  def init() do
+    [start_urls: ["https://books.toscrape.com/"]]
+  end
+
+  @impl Crawly.Spider
+  def parse_item(response) do
+    # Parse response body to document
+    {:ok, document} = Floki.parse_document(response.body)
+
+    # Create item (for pages where items exists)
+    items =
+      document
+      |> Floki.find(".product_pod")
+      |> Enum.map(fn x ->
+        %{
+          title: Floki.find(x, "h3 a") |> Floki.attribute("title") |> Floki.text(),
+          price: Floki.find(x, ".product_price .price_color") |> Floki.text(),
+          url: response.request_url
+        }
+      end)
+
+    next_requests =
+      document
+      |> Floki.find(".next a")
+      |> Floki.attribute("href")
+      |> Enum.map(fn url ->
+        Crawly.Utils.build_absolute_url(url, response.request.url)
+        |> Crawly.Utils.request_from_url()
+      end)
+
+    %Crawly.ParsedItem{items: items, requests: next_requests}
+  end
+end
+```
+
+## Run the crawl
+
+Start the spider. It runs in the background, writes every book to
+`/tmp/BooksToScrape_<timestamp>_<crawl id>.jl` (one JSON object per
+line). It checks once a minute whether it has 100 books yet, so the crawl
+takes about a minute and usually collects a few more than 100.
+
+```elixir
+Crawly.Engine.start_spider(BooksToScrape)
+```
+
+## Look at the results
+
+Everything below only reads the file the crawl writes, the same file you
+would look at with `cat` in a project.
+
+Two small helpers: find the newest results file, and read its books.
+
+```elixir
+results_file = fn ->
+  "/tmp/BooksToScrape_*.jl"
+  |> Path.wildcard()
+  |> Enum.max_by(&File.stat!(&1).mtime, fn -> nil end)
+end
+
+read_books = fn ->
+  case results_file.() do
+    nil -> []
+    path -> path |> File.stream!() |> Enum.map(&JSON.decode!/1)
+  end
+end
+```
+
+This cell shows the books as they arrive. It checks the file every two
+seconds in the background, redraws the table when new books are there,
+and stops checking once the spider has stopped. The cell itself finishes
+right away, so you can go on with the next cells while the crawl runs.
+
+```elixir
+frame = Kino.Frame.new()
+
+Kino.listen(2_000, -1, fn _tick, shown ->
+  running? = Map.has_key?(Crawly.Engine.running_spiders(), BooksToScrape)
+  books = read_books.()
+
+  cond do
+    running? and length(books) == shown ->
+      {:cont, shown}
+
+    running? ->
+      Kino.Frame.render(frame, Kino.DataTable.new(books, name: "#{length(books)} books so far…"))
+      {:cont, length(books)}
+
+    true ->
+      Kino.Frame.render(frame, Kino.DataTable.new(books, name: "#{length(books)} books"))
+      :halt
+  end
+end)
+
+frame
+```
+
+This cell reads the file again each time you run it: during the crawl it
+shows what's there so far, and after the crawl, everything. Prices come as text
+like `"£51.77"`: it turns them into numbers, then looks at the data from a
+few sides.
+
+```elixir
+alias VegaLite, as: Vl
+
+books =
+  Enum.map(read_books.(), fn book ->
+    price = book["price"] |> String.replace(~r/[^\d.]/u, "") |> String.to_float()
+    %{title: book["title"], price: price, page: book["url"]}
+  end)
+
+prices = Enum.map(books, & &1.price)
+
+summary =
+  if books == [] do
+    Kino.Markdown.new("No books yet. Start the crawl, wait a few seconds, then run this cell again.")
+  else
+    average = Float.round(Enum.sum(prices) / length(prices), 2)
+
+    Kino.Markdown.new("""
+    | Books | Cheapest | Most expensive | Average |
+    | ----- | -------- | -------------- | ------- |
+    | #{length(books)} | £#{Enum.min(prices)} | £#{Enum.max(prices)} | £#{average} |
+    """)
+  end
+
+chart =
+  Vl.new(width: 500, height: 250)
+  |> Vl.data_from_values(books)
+  |> Vl.mark(:bar)
+  |> Vl.encode_field(:x, "price", type: :quantitative, bin: [step: 5], title: "Price (£)")
+  |> Vl.encode(:y, aggregate: :count, title: "Books")
+
+Kino.Layout.tabs([
+  {"Summary", summary},
+  {"10 cheapest", books |> Enum.sort_by(& &1.price) |> Enum.take(10) |> Kino.DataTable.new()},
+  {"Prices", chart},
+  {"All books", Kino.DataTable.new(books)}
+])
+```
+
+## Experiment: extend the spider
+
+The spider collects titles and prices. Say you also want each book's cover
+image. This section walks through finding it on the page, trying it out,
+and adding it to the spider.
+
+### 1. Find it with a selector
+
+Type a CSS selector and press Enter. The table shows every element it
+matches on the first page, with its text and all its attributes.
+
+Try `.product_pod img`: each match has a `src` attribute, the address of
+the cover. Other selectors to try: `.price_color`, `.next a`,
+`.star-rating`.
+
+```elixir
+{:ok, response} = Crawly.fetch("https://books.toscrape.com/")
+{:ok, document} = Floki.parse_document(response.body)
+
+selector = Kino.Input.text("CSS selector", default: ".product_pod img")
+matches = Kino.Frame.new()
+
+show_matches = fn value ->
+  rows =
+    document
+    |> Floki.find(value)
+    |> Enum.map(fn {_tag, attributes, _children} = element ->
+      attributes
+      |> Map.new()
+      |> Map.put("text", element |> Floki.text() |> String.trim())
+    end)
+
+  Kino.Frame.render(matches, Kino.DataTable.new(rows, name: "Matches for #{value}"))
+end
+
+Kino.render(selector)
+show_matches.(".product_pod img")
+Kino.listen(selector, fn %{value: value} -> show_matches.(value) end)
+matches
+```
+
+### 2. Try the extraction
+
+The `src` values are relative, like `media/cache/2c/da/....jpg` on the
+first page and `../media/cache/...` on the others. As with the **next**
+links, `Crawly.Utils.build_absolute_url/2` turns them into full addresses.
+Here is the code for one book, run on every book of the first page:
+
+```elixir
+covers =
+  document
+  |> Floki.find(".product_pod")
+  |> Enum.map(fn x ->
+    %{
+      title: Floki.find(x, "h3 a") |> Floki.attribute("title") |> Floki.text(),
+      image:
+        Floki.find(x, ".image_container img")
+        |> Floki.attribute("src")
+        |> Floki.text()
+        |> Crawly.Utils.build_absolute_url(response.request.url)
+    }
+  end)
+
+covers
+|> Enum.take(10)
+|> Enum.map(fn book -> Kino.Markdown.new("![#{book.title}](#{book.image})\n\n#{book.title}") end)
+|> Kino.Layout.grid(columns: 5)
+```
+
+### 3. Add it to the spider
+
+In the spider cell, add the `image:` line to the item map in
+`parse_item/1`:
+
+<!-- livebook:{"force_markdown":true} -->
+
+```elixir
+%{
+  title: Floki.find(x, "h3 a") |> Floki.attribute("title") |> Floki.text(),
+  price: Floki.find(x, ".product_price .price_color") |> Floki.text(),
+  image:
+    Floki.find(x, ".image_container img")
+    |> Floki.attribute("src")
+    |> Floki.text()
+    |> Crawly.Utils.build_absolute_url(response.request.url),
+  url: response.request_url
+}
+```
+
+Evaluate the spider cell again, then check the change on one page.
+`Crawly.fetch_with_spider/3` fetches a page and runs `parse_item/1` on it
+without starting a crawl, so the items should now have an `image`:
+
+```elixir
+parsed = Crawly.fetch_with_spider("https://books.toscrape.com/", BooksToScrape)
+
+Kino.Layout.tabs([
+  {"Items", Kino.DataTable.new(parsed.items)},
+  {"Next pages", Enum.map(parsed.requests, & &1.url)}
+])
+```
+
+If it looks right, run the crawl again: the new results file has an
+`image` for every book.
+
+In a project you would also add `:image` to the `Crawly.Pipelines.Validate`
+fields in `config/config.exs`, so books without a cover are dropped. In
+this notebook that is the setup cell; after changing it, choose
+**Reconnect and setup** so the new config is used.
+
+## From the notebook to a project
+
+| In this notebook                               | In a Mix project                                                                |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| `Mix.install` dependencies                     | `deps` in `mix.exs`: `{:crawly, "~> 0.19.0"}`, `{:floki, "~> 0.38"}`            |
+| `config: [crawly: ...]` and `Logger.configure` | `config :crawly, ...` and `config :logger, level: :info` in `config/config.exs` |
+| **The spider**                                 | `lib/books_to_scrape.ex`                                                        |
+| **Run the crawl**                              | `iex -S mix run -e "Crawly.Engine.start_spider(BooksToScrape)"`                 |
+| **Look at the results**                        | `cat /tmp/BooksToScrape_*.jl`                                                   |
+
+The [README quickstart](https://hexdocs.pm/crawly/readme.html#quickstart)
+walks through the project version. From there,
+[Basic concepts](https://hexdocs.pm/crawly/basic_concepts.html) explains
+spiders, middlewares and pipelines, and
+[Configuration](https://hexdocs.pm/crawly/configuration.html) lists every
+setting.
