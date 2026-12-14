@@ -35,7 +35,16 @@ defmodule Crawly.Request do
   ### API functions
   ### ===========================================================================
   @doc """
-  Create new Crawly.Request from url, headers and options
+  Creates a request with a URL string as the first argument and optional
+  headers and options.
+
+  Use `Enum.map/2` to build follow-up requests from a list of URL strings.
+
+      Enum.map(manufacturer_urls, &Crawly.Request.new/1)
+
+  Follow-up requests stay with the running spider. Its `parse_item/1` can
+  delegate model pages to `ModelsToScrape.parse_item/1`. Passing `spider:`
+  does not select another spider.
   """
   @spec new(url, headers, options) :: request
         when url: binary(),
@@ -60,8 +69,7 @@ defmodule Crawly.Request do
   end
 
   @doc """
-  Same as Crawly.Request.new/3 from but allows to specify middlewares as the 4th
-  parameter.
+  Like `new/3`, with an explicit list of middlewares.
   """
   @spec new(url, headers, options, middlewares) :: request
         # TODO: improve typespec here
@@ -71,6 +79,12 @@ defmodule Crawly.Request do
              middlewares: [term()],
              request: Crawly.Request.t()
   def new(url, headers, options, middlewares) do
+    if url != [] and Keyword.keyword?(url) do
+      raise ArgumentError,
+            "The first argument must be a URL string. " <>
+              "Use Crawly.Request.new(url). Passing spider: does not select a spider."
+    end
+
     %Crawly.Request{
       url: url,
       headers: headers,
