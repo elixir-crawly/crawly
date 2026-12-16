@@ -214,6 +214,8 @@ Checkout the code from [GitHub](https://github.com/oltarasenko/crawly_ui)
 - [API Reference](https://hexdocs.pm/crawly/api-reference.html#content)
 - [Quickstart](https://hexdocs.pm/crawly/readme.html#quickstart)
 - [Quickstart in Livebook](https://hexdocs.pm/crawly/quickstart.html)
+- [Scraping a paginated JSON API](https://hexdocs.pm/crawly/json_api.html), a Livebook notebook:
+  [![Run in Livebook](https://livebook.dev/badge/v1/blue.svg)](https://livebook.dev/run?url=https%3A%2F%2Fraw.githubusercontent.com%2Felixir-crawly%2Fcrawly%2Fmaster%2Fdocumentation%2Fjson_api.livemd)
 
 ## Roadmap
 

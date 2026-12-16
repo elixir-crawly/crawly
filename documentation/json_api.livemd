@@ -1,0 +1,322 @@
+# Scraping a paginated JSON API
+
+```elixir
+Mix.install(
+  [
+    {:crawly, "~> 0.19.0"},
+    # Kino is only for showing results as tables in this notebook
+    {:kino, "~> 0.14"}
+  ],
+  config: [
+    crawly: [
+      # Crawly's management UI (localhost:4001) isn't needed in a notebook
+      start_http_api?: false,
+      # Check every 5 seconds whether the crawl is done (the default is once a minute)
+      manager_operations_timeout: 5_000,
+      # Retry timeouts, throttling and server errors, up to 3 times
+      retry: [
+        retry_codes: [429, 500, 502, 503, 504],
+        max_retries: 3,
+        ignored_middlewares: [Crawly.Middlewares.UniqueRequest]
+      ],
+      middlewares: [
+        Crawly.Middlewares.DomainFilter,
+        Crawly.Middlewares.UniqueRequest,
+        {Crawly.Middlewares.UserAgent, user_agents: ["Crawly Bot"]}
+      ],
+      pipelines: [
+        {Crawly.Pipelines.Validate, fields: [:id, :name, :status, :page]},
+        {Crawly.Pipelines.DuplicatesFilter, item_id: :id},
+        Crawly.Pipelines.JSONEncoder,
+        {Crawly.Pipelines.WriteToFile, extension: "jl", folder: "/tmp"}
+      ]
+    ]
+  ]
+)
+
+# Hide Crawly's debug logs (in a project: config :logger, level: :info)
+Logger.configure(level: :info)
+```
+
+## About this notebook
+
+"Get everything from this JSON API" sounds like a ten-line script: request a
+page, read the items, request the next page, repeat until there is no next
+page. Then the script meets the real world:
+
+* **Recursion.** The obvious version calls itself for the next page. It
+  keeps every page on the stack, and one exception halfway through loses
+  everything collected so far.
+* **The end of the list.** Some APIs return an empty page after the last
+  one, some return a `404`, some keep returning the last page. A script that
+  guesses wrong never stops, or crashes on the last request.
+* **The network.** A timeout, a dropped connection, a `429 Too Many
+  Requests` or a `502` from a proxy. Each one needs a retry, a limit on
+  retries, and a pause so the API isn't hammered.
+* **Missing pages.** When a page fails for good, the chain of `next` links
+  breaks, and every page after it is silently missing. The output file
+  looks fine.
+* **Bad data.** Items with missing fields, and items that show up twice
+  because the list changed while you were reading it.
+* **Knowing you're done.** Nothing in the script compares what it wrote
+  with what the API actually has.
+
+Each of these is a few more lines, and the ten-line script becomes a
+hundred-line one nobody wants to touch. A crawler already has the answers:
+a queue instead of recursion, retries, pipelines that check every item.
+This notebook uses [Crawly](https://github.com/elixir-crawly/crawly) to
+collect every character from the
+[Rick and Morty API](https://rickandmortyapi.com/), a free JSON API that
+needs no key, and deals with each of the problems above on the way.
+
+The sections:
+
+1. **Look at the API.** What a page looks like, and how it ends.
+2. **A spider that follows `next`.** No recursion: one page in, items and
+   the next request out.
+3. **Run the crawl.** All 42 pages, with a live table.
+4. **When things go wrong.** Retries, bad responses, bad items.
+5. **Did we get everything?** Compare the result with the API.
+6. **From the notebook to a project.**
+
+## 1. Look at the API
+
+`Crawly.fetch/1` fetches a URL the way a spider would, without starting a
+crawl. Here is the first page of characters:
+
+```elixir
+{:ok, response} = Crawly.fetch("https://rickandmortyapi.com/api/character?page=1")
+first_page = JSON.decode!(response.body)
+
+Kino.Layout.tabs([
+  {"info", Kino.Tree.new(first_page["info"])},
+  {"results", Kino.DataTable.new(first_page["results"], keys: ["id", "name", "status", "species"])}
+])
+```
+
+Every page has two parts:
+
+* `results`: up to 20 characters,
+* `info`: `count` (826 characters in all), `pages` (42), and `next`, the
+  URL of the next page. On the last page `next` is `null`.
+
+So `next` tells us where to go, and `null` tells us when to stop. What
+happens if we ask for a page past the end anyway?
+
+```elixir
+{:ok, past_the_end} = Crawly.fetch("https://rickandmortyapi.com/api/character?page=43")
+{past_the_end.status_code, past_the_end.body}
+```
+
+A `404` with a JSON error, not an empty list. A script that counts pages
+until the list is empty crashes here, on the missing `results`. We won't
+count pages at all: we stop when `next` is `null`.
+
+## 2. A spider that follows `next`
+
+A Crawly spider says where to start (`init/0`), which site it belongs to
+(`base_url/0`), and what to do with each response (`parse_item/1`).
+
+`parse_item/1` gets one page and returns two things: the items found on it,
+and the requests to make next. Crawly puts those requests in a queue, and
+its workers take them from there. So following `next` isn't recursion: the
+spider handles one page at a time, and if a page fails, the pages already
+read are already written.
+
+```elixir
+defmodule Characters do
+  use Crawly.Spider
+  require Logger
+
+  @impl Crawly.Spider
+  def base_url(), do: "https://rickandmortyapi.com/"
+
+  @impl Crawly.Spider
+  def init(), do: [start_urls: ["https://rickandmortyapi.com/api/character?page=1"]]
+
+  @impl Crawly.Spider
+  def parse_item(%Crawly.Response{status_code: 200} = response) do
+    page = JSON.decode!(response.body)
+    page_number = URI.decode_query(URI.parse(response.request_url).query)["page"]
+
+    items =
+      Enum.map(page["results"], fn character ->
+        %{
+          id: character["id"],
+          name: character["name"],
+          status: character["status"],
+          species: character["species"],
+          origin: character["origin"]["name"],
+          page: String.to_integer(page_number)
+        }
+      end)
+
+    # On the last page `next` is nil, and the crawl ends
+    next = List.wrap(page["info"]["next"])
+
+    %Crawly.ParsedItem{items: items, requests: Crawly.Utils.requests_from_urls(next)}
+  end
+
+  def parse_item(response) do
+    Logger.warning("HTTP #{response.status_code} from #{response.request_url}")
+    %Crawly.ParsedItem{items: [], requests: []}
+  end
+end
+```
+
+Two clauses:
+
+* a `200` is a page: take the characters, and request `next` if there is
+  one;
+* anything else is logged and skipped, so a broken page never turns into
+  empty or half-filled items.
+
+Before starting a whole crawl, try the spider on one page.
+`Crawly.fetch_with_spider/3` fetches a URL and runs `parse_item/1` on it:
+
+```elixir
+parsed = Crawly.fetch_with_spider("https://rickandmortyapi.com/api/character?page=1", Characters)
+
+Kino.Layout.tabs([
+  {"Items", Kino.DataTable.new(parsed.items)},
+  {"Next requests", Enum.map(parsed.requests, & &1.url)}
+])
+```
+
+20 characters and one request, for page 2. That's the whole loop.
+
+## 3. Run the crawl
+
+```elixir
+Crawly.Engine.start_spider(Characters)
+```
+
+Each page comes after the one before it, and a Crawly worker makes at most
+one request every 10 seconds, so the API is never hammered. 42 pages take
+3 to 4 minutes.
+
+`read_items/0` reads the file the crawl writes. The table below shows the
+characters as they arrive and stops updating when the crawl ends. You can go
+on with the next sections in the meantime.
+
+```elixir
+read_items = fn ->
+  "/tmp/Characters_*.jl"
+  |> Path.wildcard()
+  |> Enum.max_by(&File.stat!(&1).mtime, fn -> nil end)
+  |> case do
+    nil -> []
+    path -> path |> File.stream!() |> Enum.map(&JSON.decode!/1)
+  end
+end
+
+frame = Kino.Frame.new()
+
+Kino.listen(2_000, nil, fn _tick, nil ->
+  running? = Map.has_key?(Crawly.Engine.running_spiders(), Characters)
+  items = read_items.()
+  pages = items |> Enum.map(& &1["page"]) |> Enum.uniq() |> length()
+  state = if running?, do: "so far…", else: "in all"
+
+  Kino.Frame.render(
+    frame,
+    Kino.DataTable.new(items, name: "#{length(items)} characters from #{pages} pages #{state}")
+  )
+
+  if running?, do: {:cont, nil}, else: :halt
+end)
+
+frame
+```
+
+## 4. When things go wrong
+
+Most of the work in a scraper is in what happens when a request doesn't go
+as planned. Here is where each problem is handled.
+
+**Timeouts, dropped connections, throttling, server errors.** The `retry`
+setting in the setup cell. A request that fails, or gets one of
+`[429, 500, 502, 503, 504]`, goes back into the queue, up to 3 times.
+`UniqueRequest` normally drops a URL it has already seen; it is in
+`ignored_middlewares` so it doesn't drop the retry. None of this is in the
+spider.
+
+**Responses that aren't a page.** The second `parse_item/1` clause. Try it on
+the page past the end:
+
+```elixir
+Crawly.fetch_with_spider("https://rickandmortyapi.com/api/character?page=43", Characters)
+```
+
+A warning in the log, no items, no requests, no crash. A `200` whose body
+isn't the JSON we expect makes `parse_item/1` raise; Crawly logs that and
+carries on with the rest of the queue.
+
+**Bad items.** The pipelines in the setup cell run on every item before it
+is written:
+
+* `Crawly.Pipelines.Validate` drops items that miss a required field. It
+  treats `""` as missing, so require only fields every item has: most
+  characters have an empty `type`, and requiring it would drop most of them.
+* `Crawly.Pipelines.DuplicatesFilter` drops a character whose `id` was
+  already written. If characters are added while you crawl, the pages
+  shift, and the same character can appear on two of them.
+
+## 5. Did we get everything?
+
+The crawl ending doesn't mean it got everything. If a page fails even after
+3 retries, the spider never sees its `next` link, and every page after it is
+missing. Nothing crashes, and the file looks fine.
+
+The API says how much there is: `count` characters on `pages` pages. Once
+the crawl has finished, compare that with what was written:
+
+```elixir
+%{"count" => expected, "pages" => pages} = first_page["info"]
+
+items = read_items.()
+ids = Enum.map(items, & &1["id"])
+unique = length(Enum.uniq(ids))
+pages_written = items |> Enum.map(& &1["page"]) |> MapSet.new()
+missing_pages = Enum.reject(1..pages, &MapSet.member?(pages_written, &1))
+
+Kino.Markdown.new("""
+| Check | Result |
+| ----- | ------ |
+| Characters the API has | #{expected} |
+| Characters written | #{length(ids)} |
+| Duplicates written | #{length(ids) - unique} |
+| Missing pages | #{if missing_pages == [], do: "none", else: Enum.join(missing_pages, ", ")} |
+| **Complete?** | **#{if unique == expected, do: "yes", else: "no, #{expected - unique} missing"}** |
+""")
+```
+
+If the check fails, the missing pages tell you where the chain broke, and
+the log tells you why. In a project, run this check when the spider closes:
+Crawly calls the `on_spider_closed_callback` setting with the spider name,
+the crawl ID and the reason it stopped.
+
+## 6. From the notebook to a project
+
+| In this notebook                               | In a Mix project                                                                |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| `Mix.install` dependencies                     | `deps` in `mix.exs`: `{:crawly, "~> 0.19.0"}`                                   |
+| `config: [crawly: ...]` and `Logger.configure` | `config :crawly, ...` and `config :logger, level: :info` in `config/config.exs` |
+| **A spider that follows `next`**               | `lib/characters.ex`                                                             |
+| **Run the crawl**                              | `iex -S mix run -e "Crawly.Engine.start_spider(Characters)"`                    |
+| **Did we get everything?**                     | `cat /tmp/Characters_*.jl`, and an `on_spider_closed_callback`                  |
+
+What to take away for any paginated API:
+
+* **Let the queue do the looping.** Return the next request from
+  `parse_item/1` instead of calling yourself.
+* **Stop where the API says.** When `next` is empty, not at the first error.
+* **Parse only what you understand.** Log and skip anything else; retry
+  timeouts, `429` and `5xx`.
+* **Check every item, and then the whole result.** Required fields,
+  duplicates by ID, and the API's own count.
+
+[Basic concepts](https://hexdocs.pm/crawly/basic_concepts.html) explains
+spiders, middlewares and pipelines, and
+[Configuration](https://hexdocs.pm/crawly/configuration.html) lists every
+setting used here.
