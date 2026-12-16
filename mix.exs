@@ -108,6 +108,7 @@ defmodule Crawly.Mixfile do
       "documentation/standalone_crawly.md",
       "documentation/spiders_in_yml.md",
       "documentation/quickstart.livemd": [title: "Quickstart in Livebook"],
+      "documentation/json_api.livemd": [title: "Scraping a paginated JSON API"],
       "CHANGELOG.md": [title: "Changelog"],
       LICENSE: [title: "License"],
       "README.md": [title: "Introduction", file: "readme"]
